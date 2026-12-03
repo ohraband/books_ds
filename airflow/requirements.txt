@@ -1,0 +1,6 @@
+py7zr==1.1.4
+apache-airflow-providers-databricks==7.25.0
+#kaggle
+#apache-airflow-providers-amazon
+
+#pip install kaggle for dag

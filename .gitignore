@@ -4,3 +4,5 @@ __pycache__/
 .env
 *.log
 .DS_Store
+tmp/
+airflow/k8s/secrets/git-secrets.yaml

@@ -1,0 +1,23 @@
+import time
+from datetime import datetime, timezone
+
+from airflow.sdk import dag, task
+
+
+@dag(
+    dag_id="example_dag",
+    start_date=datetime(2025, 1, 1, tzinfo=timezone.utc),
+    schedule="@daily",
+    catchup=False,
+)
+def example_dag():
+    @task
+    def hello_world():
+        time.sleep(5)
+        print("Hello world, from Airflow!")
+
+
+    hello_world()
+
+
+example_dag()
