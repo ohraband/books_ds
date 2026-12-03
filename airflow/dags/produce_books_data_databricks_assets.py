@@ -83,34 +83,16 @@ def produce_book_data_assets_databricks():
 
     print("\n[1/8] CHECKING KAGGLE CONNECTION", flush=True)
 
-    try:
-        kaggle_conn = BaseHook.get_connection("kaggle_conn")
+   
+    kaggle_conn = BaseHook.get_connection("kaggle_conn")
 
-        print("SUCCESS: kaggle_conn FOUND", flush=True)
-        print(f"Connection ID: {kaggle_conn.conn_id}", flush=True)
-        print(f"Connection type: {kaggle_conn.conn_type}", flush=True)
-        print(f"Username present: {bool(kaggle_conn.login)}", flush=True)
-        print(f"Password present: {bool(kaggle_conn.password)}", flush=True)
+    print("SUCCESS: kaggle_conn FOUND", flush=True)
+    print(f"Connection ID: {kaggle_conn.conn_id}", flush=True)
+    print(f"Connection type: {kaggle_conn.conn_type}", flush=True)
+    print(f"Username present: {bool(kaggle_conn.login)}", flush=True)
+    print(f"Password present: {bool(kaggle_conn.password)}", flush=True)
 
-    except AirflowNotFoundException as exc:
 
-        print("ERROR: kaggle_conn NOT FOUND", flush=True)
-        print(f"Exception: {exc}", flush=True)
-
-        print(
-            "Check whether the task and Airflow UI use the same metadata database.",
-            flush=True,
-        )
-
-        raise
-
-    except Exception as exc:
-
-        print("UNEXPECTED ERROR RETRIEVING KAGGLE CONNECTION", flush=True)
-        print(f"Error type: {type(exc).__name__}", flush=True)
-        print(f"Error: {exc}", flush=True)
-
-        raise
 
     if not kaggle_conn.login or not kaggle_conn.password:
         raise ValueError(
