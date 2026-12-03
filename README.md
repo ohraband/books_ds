@@ -10,6 +10,7 @@ recommendation API, all on Databricks.
   * `silver_books.py` — cleaning & conformance into `silver_books` / `silver_ratings` / `silver_dataset`
   * `gold_recommender.py` — `gold_work_stats` (per-work display + rating stats, incl. cover image), `gold_book_ratings` (API contract), `gold_recommendations`
 * `app/` — `book-rec-api`, a Databricks App (FastAPI): warm-cache Pearson correlation recommender over the gold tables
+* `other/` — standalone exploration / reference notebooks (not wired to the job): `original_code` + `original_code_refactored` (the original dashboard correlation logic), `mojibake_repair_experiment` + `silver_books_mojibake` (encoding-repair work), `bronze_books_dqx` (data-quality checks)
 
 ## Data flow
 
