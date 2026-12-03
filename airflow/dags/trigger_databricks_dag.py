@@ -9,5 +9,5 @@ with DAG(
     run_databricks_workflow = DatabricksRunNowOperator(
         task_id="run_databricks_workflow",
         databricks_conn_id="databricks_conn",
-        job_id="169862323197892"
+        job_id="28792556138718"
     )
