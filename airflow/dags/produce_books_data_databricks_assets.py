@@ -64,6 +64,88 @@ def produce_book_data_assets_databricks():
     print("BOOK RECOMMENDATION PIPELINE STARTED", flush=True)
     print("=" * 70, flush=True)
 
+
+# --------------------------------------------------------
+    # 0. START
+    # --------------------------------------------------------
+
+    print("\n" + "=" * 70, flush=True)
+    print("BOOK RECOMMENDATION PIPELINE STARTED", flush=True)
+    print("=" * 70, flush=True)
+
+    logging.info("Pipeline started")
+    logging.info("Airflow version: %s", airflow.__version__)
+
+    print(f"Python executable: {os.sys.executable}", flush=True)
+    print(f"Airflow home: {os.environ.get('AIRFLOW_HOME')}", flush=True)
+    print(f"Airflow config: {os.environ.get('AIRFLOW_CONFIG')}", flush=True)
+
+    # --------------------------------------------------------
+    # 1. KAGGLE CONNECTION
+    # --------------------------------------------------------
+
+    print("\n[1/8] CHECKING KAGGLE CONNECTION", flush=True)
+
+    try:
+        kaggle_conn = BaseHook.get_connection("kaggle_conn")
+
+        print("SUCCESS: kaggle_conn FOUND", flush=True)
+        print(f"Connection ID: {kaggle_conn.conn_id}", flush=True)
+        print(f"Connection type: {kaggle_conn.conn_type}", flush=True)
+        print(f"Username present: {bool(kaggle_conn.login)}", flush=True)
+        print(f"Password present: {bool(kaggle_conn.password)}", flush=True)
+
+    except AirflowNotFoundException as exc:
+
+        print("ERROR: kaggle_conn NOT FOUND", flush=True)
+        print(f"Exception: {exc}", flush=True)
+
+        print(
+            "Check whether the task and Airflow UI use the same metadata database.",
+            flush=True,
+        )
+
+        raise
+
+    except Exception as exc:
+
+        print("UNEXPECTED ERROR RETRIEVING KAGGLE CONNECTION", flush=True)
+        print(f"Error type: {type(exc).__name__}", flush=True)
+        print(f"Error: {exc}", flush=True)
+
+        raise
+
+    if not kaggle_conn.login or not kaggle_conn.password:
+        raise ValueError(
+            "Kaggle connection exists but username or API key is missing"
+        )
+
+    # --------------------------------------------------------
+    # 2. KAGGLE AUTHENTICATION
+    # --------------------------------------------------------
+
+    print("\n[2/8] CONFIGURING KAGGLE AUTHENTICATION", flush=True)
+
+    os.environ["KAGGLE_USERNAME"] = kaggle_conn.login
+    os.environ["KAGGLE_KEY"] = kaggle_conn.password
+
+    print("KAGGLE_USERNAME configured", flush=True)
+    print("KAGGLE_KEY configured (value hidden)", flush=True)
+
+    print("Importing Kaggle API...", flush=True)
+
+    from kaggle.api.kaggle_api_extended import KaggleApi
+
+    print("Creating Kaggle API client...", flush=True)
+
+    api = KaggleApi()
+
+    print("Authenticating with Kaggle...", flush=True)
+
+    api.authenticate()
+
+    print("SUCCESS: Kaggle authentication completed", flush=True)
+
     # --------------------------------------------------------
     # 1. RETRIEVE KAGGLE CONNECTION
     # --------------------------------------------------------
