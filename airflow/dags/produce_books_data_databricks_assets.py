@@ -288,7 +288,7 @@ from airflow.sdk import dag, task
     schedule="@daily",
     catchup=False,
 )
-def example_dag():
+def example_dag2():
     @task
     def hello_world():
         time.sleep(5)
@@ -298,7 +298,7 @@ def example_dag():
     hello_world()
 
 
-example_dag()
+example_dag2()
 
 
 
