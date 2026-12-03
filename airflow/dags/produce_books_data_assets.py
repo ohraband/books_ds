@@ -19,6 +19,11 @@ def produce_book_data_assets():
     from kaggle.api.kaggle_api_extended import KaggleApi
     from airflow.providers.amazon.aws.hooks.s3 import S3Hook
 
+
+    from airflow.hooks.base import BaseHook
+
+    connections = BaseHook.get_connections("kaggle_conn")
+    print(f"Found {len(connections)} Kaggle connections")
     # Retrieve Kaggle credentials from Airflow Connection
     kaggle_conn = BaseHook.get_connection("kaggle_conn")
 
