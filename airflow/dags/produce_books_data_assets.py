@@ -1,9 +1,9 @@
-
 import logging
 import os
 import zipfile
 
 from airflow.sdk import Asset, asset
+from airflow.hooks.base import BaseHook
 
 
 books_asset = Asset("s3://book-recommendation/raw/Books.csv")
@@ -12,12 +12,24 @@ ratings_asset = Asset("s3://book-recommendation/raw/Ratings.csv")
 
 @asset.multi(
     schedule="@daily",
-    outlets=[books_asset, ratings_asset]
+    outlets=[books_asset, ratings_asset],
 )
 def produce_book_data_assets():
 
     from kaggle.api.kaggle_api_extended import KaggleApi
     from airflow.providers.amazon.aws.hooks.s3 import S3Hook
+
+    # Retrieve Kaggle credentials from Airflow Connection
+    kaggle_conn = BaseHook.get_connection("kaggle_conn")
+
+    if not kaggle_conn.login or not kaggle_conn.password:
+        raise ValueError(
+            "Kaggle connection must contain a username and API key"
+        )
+
+    # Configure Kaggle authentication
+    os.environ["KAGGLE_USERNAME"] = kaggle_conn.login
+    os.environ["KAGGLE_KEY"] = kaggle_conn.password
 
     # Define dataset and download location
     dataset = "arashnic/book-recommendation-dataset"
@@ -32,22 +44,27 @@ def produce_book_data_assets():
     api.authenticate()
 
     # Download dataset from Kaggle
-    logging.info(f"Downloading Kaggle dataset: {dataset}")
+    logging.info("Downloading Kaggle dataset: %s", dataset)
 
     api.dataset_download_files(
         dataset,
         path=download_path,
-        unzip=False
+        unzip=False,
     )
 
     # Locate downloaded ZIP file
     zip_path = os.path.join(
         download_path,
-        "book-recommendation-dataset.zip"
+        "book-recommendation-dataset.zip",
     )
 
+    if not os.path.isfile(zip_path):
+        raise FileNotFoundError(
+            f"Kaggle download did not produce expected file: {zip_path}"
+        )
+
     # Extract only Books.csv and Ratings.csv
-    logging.info(f"Extracting required files from {zip_path}")
+    logging.info("Extracting required files from %s", zip_path)
 
     required_files = ["Books.csv", "Ratings.csv"]
 
@@ -74,7 +91,7 @@ def produce_book_data_assets():
         filename=books_file,
         key="raw/Books.csv",
         bucket_name="book-recommendation",
-        replace=True
+        replace=True,
     )
 
     # Upload Ratings.csv
@@ -86,7 +103,7 @@ def produce_book_data_assets():
         filename=ratings_file,
         key="raw/Ratings.csv",
         bucket_name="book-recommendation",
-        replace=True
+        replace=True,
     )
 
     logging.info("Successfully uploaded Books.csv and Ratings.csv")
