@@ -1,6 +1,7 @@
 
 # Airflow executor
-executor: "KubernetesExecutor"
+#KubernetesExecutor
+executor: "CeleryExecutor"
 
 
 #Images
