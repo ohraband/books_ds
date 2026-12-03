@@ -1,91 +1,91 @@
 
-# import logging
-# import os
-# import zipfile
+import logging
+import os
+import zipfile
 
-# from airflow.sdk import Asset, asset
-# from airflow.providers.amazon.aws.hooks.s3 import S3Hook
-# from kaggle.api.kaggle_api_extended import KaggleApi
-
-
-# books_asset = Asset("s3://book-recommendation/raw/Books.csv")
-# ratings_asset = Asset("s3://book-recommendation/raw/Ratings.csv")
+from airflow.sdk import Asset, asset
+from airflow.providers.amazon.aws.hooks.s3 import S3Hook
+from kaggle.api.kaggle_api_extended import KaggleApi
 
 
-# @asset.multi(
-#     schedule="@daily",
-#     outlets=[books_asset, ratings_asset]
-# )
-# def produce_book_data_assets():
+books_asset = Asset("s3://book-recommendation/raw/Books.csv")
+ratings_asset = Asset("s3://book-recommendation/raw/Ratings.csv")
 
-#     # Define dataset and download location
-#     dataset = "arashnic/book-recommendation-dataset"
-#     download_path = "/tmp/book-recommendation"
-#     extract_path = os.path.join(download_path, "extracted")
 
-#     os.makedirs(download_path, exist_ok=True)
-#     os.makedirs(extract_path, exist_ok=True)
+@asset.multi(
+    schedule="@daily",
+    outlets=[books_asset, ratings_asset]
+)
+def produce_book_data_assets():
 
-#     # Authenticate with Kaggle
-#     api = KaggleApi()
-#     api.authenticate()
+    # Define dataset and download location
+    dataset = "arashnic/book-recommendation-dataset"
+    download_path = "/tmp/book-recommendation"
+    extract_path = os.path.join(download_path, "extracted")
 
-#     # Download dataset from Kaggle
-#     logging.info(f"Downloading Kaggle dataset: {dataset}")
+    os.makedirs(download_path, exist_ok=True)
+    os.makedirs(extract_path, exist_ok=True)
 
-#     api.dataset_download_files(
-#         dataset,
-#         path=download_path,
-#         unzip=False
-#     )
+    # Authenticate with Kaggle
+    api = KaggleApi()
+    api.authenticate()
 
-#     # Locate downloaded ZIP file
-#     zip_path = os.path.join(
-#         download_path,
-#         "book-recommendation-dataset.zip"
-#     )
+    # Download dataset from Kaggle
+    logging.info(f"Downloading Kaggle dataset: {dataset}")
 
-#     # Extract only Books.csv and Ratings.csv
-#     logging.info(f"Extracting required files from {zip_path}")
+    api.dataset_download_files(
+        dataset,
+        path=download_path,
+        unzip=False
+    )
 
-#     required_files = ["Books.csv", "Ratings.csv"]
+    # Locate downloaded ZIP file
+    zip_path = os.path.join(
+        download_path,
+        "book-recommendation-dataset.zip"
+    )
 
-#     with zipfile.ZipFile(zip_path, "r") as archive:
-#         available_files = archive.namelist()
+    # Extract only Books.csv and Ratings.csv
+    logging.info(f"Extracting required files from {zip_path}")
 
-#         for filename in required_files:
-#             if filename not in available_files:
-#                 raise FileNotFoundError(
-#                     f"{filename} not found in Kaggle dataset"
-#                 )
+    required_files = ["Books.csv", "Ratings.csv"]
 
-#             archive.extract(filename, extract_path)
+    with zipfile.ZipFile(zip_path, "r") as archive:
+        available_files = archive.namelist()
 
-#     # Connect to S3
-#     s3_hook = S3Hook(aws_conn_id="aws_conn")
+        for filename in required_files:
+            if filename not in available_files:
+                raise FileNotFoundError(
+                    f"{filename} not found in Kaggle dataset"
+                )
 
-#     # Upload Books.csv
-#     books_file = os.path.join(extract_path, "Books.csv")
+            archive.extract(filename, extract_path)
 
-#     logging.info("Uploading Books.csv to S3")
+    # Connect to S3
+    s3_hook = S3Hook(aws_conn_id="aws_conn")
 
-#     s3_hook.load_file(
-#         filename=books_file,
-#         key="raw/Books.csv",
-#         bucket_name="book-recommendation",
-#         replace=True
-#     )
+    # Upload Books.csv
+    books_file = os.path.join(extract_path, "Books.csv")
 
-#     # Upload Ratings.csv
-#     ratings_file = os.path.join(extract_path, "Ratings.csv")
+    logging.info("Uploading Books.csv to S3")
 
-#     logging.info("Uploading Ratings.csv to S3")
+    s3_hook.load_file(
+        filename=books_file,
+        key="raw/Books.csv",
+        bucket_name="book-recommendation",
+        replace=True
+    )
 
-#     s3_hook.load_file(
-#         filename=ratings_file,
-#         key="raw/Ratings.csv",
-#         bucket_name="book-recommendation",
-#         replace=True
-#     )
+    # Upload Ratings.csv
+    ratings_file = os.path.join(extract_path, "Ratings.csv")
 
-#     logging.info("Successfully uploaded Books.csv and Ratings.csv")
+    logging.info("Uploading Ratings.csv to S3")
+
+    s3_hook.load_file(
+        filename=ratings_file,
+        key="raw/Ratings.csv",
+        bucket_name="book-recommendation",
+        replace=True
+    )
+
+    logging.info("Successfully uploaded Books.csv and Ratings.csv")
