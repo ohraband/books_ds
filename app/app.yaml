@@ -1,0 +1,11 @@
+# Databricks Apps manifest — deploys this app as an always-on Databricks App.
+# The app authenticates with its own service principal (injected OAuth creds),
+# which needs SELECT on the gold tables.
+command:
+  - python
+  - app.py
+env:
+  - name: SQL_WAREHOUSE_HTTP_PATH
+    value: "/sql/1.0/warehouses/b07241f80e924322"
+  - name: POLL_INTERVAL_SECONDS
+    value: "60"
