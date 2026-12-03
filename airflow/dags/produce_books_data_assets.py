@@ -6,8 +6,8 @@ from airflow.sdk import Asset, asset
 from airflow.hooks.base import BaseHook
 
 
-books_asset = Asset("s3://book-recommendation/raw/Books.csv")
-ratings_asset = Asset("s3://book-recommendation/raw/Ratings.csv")
+books_asset = Asset("s3://books-files-807935247753-eu-north-1-an/raw/Books.csv")
+ratings_asset = Asset("s3://books-files-807935247753-eu-north-1-an/raw/Ratings.csv")
 
 
 @asset.multi(
