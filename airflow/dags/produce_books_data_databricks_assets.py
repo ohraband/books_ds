@@ -3,7 +3,7 @@ import zipfile
 import shutil
 from urllib.parse import quote
 
-from airflow.sdk import Asset, asset
+from airflow.sdk import Asset, Metadata, asset
 
 
 # ============================================================
@@ -14,6 +14,9 @@ DATASET = "arashnic/book-recommendation-dataset"
 
 DOWNLOAD_PATH = "/tmp/book-recommendation"
 EXTRACT_PATH = os.path.join(DOWNLOAD_PATH, "extracted")
+
+# Databricks Workspace Host (bez https:// a bez lomky na konci)
+DATABRICKS_HOST = "dbc-829dfba8-d128.cloud.databricks.com"
 
 # Unity Catalog Volume
 VOLUME_PATH = "/Volumes/data_books_ds/default/books_volume"
@@ -28,15 +31,17 @@ FILES_TO_UPLOAD = [
 # AIRFLOW ASSETS
 # ============================================================
 
-# Format required by the Airflow Databricks asset provider:
-# databricks://catalog/schema/table
+# Povinný formát pre Databricks provider:
+# databricks://<host>/<catalog>/<schema>/<table> (všetko malými písmenami)
+# Ak chcete trackovať priamo súbory vo Volume, použite:
+# f"databricks://{DATABRICKS_HOST}/Volumes/data_books_ds/default/books_volume/Books.csv"
 
 books_asset = Asset(
-    "databricks://data_books_ds/default/Books"
+    f"databricks://{DATABRICKS_HOST}/data_books_ds/default/books"
 )
 
 ratings_asset = Asset(
-    "databricks://data_books_ds/default/Ratings"
+    f"databricks://{DATABRICKS_HOST}/data_books_ds/default/ratings"
 )
 
 
@@ -68,9 +73,7 @@ def produce_book_data_assets_databricks():
     kaggle_conn = BaseHook.get_connection("kaggle_conn")
 
     if not kaggle_conn.login or not kaggle_conn.password:
-        raise ValueError(
-            "Kaggle username or API key is missing"
-        )
+        raise ValueError("Kaggle username or API key is missing")
 
     print("SUCCESS: Kaggle connection found", flush=True)
 
@@ -82,10 +85,7 @@ def produce_book_data_assets_databricks():
 
     databricks_conn = BaseHook.get_connection("databricks_conn")
 
-    databricks_host = (
-        databricks_conn.host or ""
-    ).strip().rstrip("/")
-
+    databricks_host = (databricks_conn.host or "").strip().rstrip("/")
     databricks_token = databricks_conn.password
 
     if not databricks_host:
@@ -99,7 +99,6 @@ def produce_book_data_assets_databricks():
 
     print("SUCCESS: Databricks connection found", flush=True)
     print(f"Workspace host: {databricks_host}", flush=True)
-    print("Access token: configured (hidden)", flush=True)
 
     # --------------------------------------------------------
     # 3. AUTHENTICATE WITH KAGGLE
@@ -132,7 +131,6 @@ def produce_book_data_assets_databricks():
     if os.path.exists(zip_path):
         os.remove(zip_path)
 
-    # Remove old extracted files before downloading
     for filename in FILES_TO_UPLOAD:
         old_file = os.path.join(EXTRACT_PATH, filename)
         if os.path.exists(old_file):
@@ -147,9 +145,7 @@ def produce_book_data_assets_databricks():
     )
 
     if not os.path.isfile(zip_path):
-        raise FileNotFoundError(
-            f"Dataset ZIP not found: {zip_path}"
-        )
+        raise FileNotFoundError(f"Dataset ZIP not found: {zip_path}")
 
     print(
         f"Download completed: {os.path.getsize(zip_path)} bytes",
@@ -163,11 +159,9 @@ def produce_book_data_assets_databricks():
     print("\n[5/7] EXTRACTING CSV FILES", flush=True)
 
     with zipfile.ZipFile(zip_path, "r") as archive:
-
         available_files = archive.namelist()
 
         for filename in FILES_TO_UPLOAD:
-
             matches = [
                 name for name in available_files
                 if name.split("/")[-1] == filename
@@ -189,13 +183,11 @@ def produce_book_data_assets_databricks():
 
             print(f"Extracting: {source}", flush=True)
 
-            with archive.open(source) as src:
-                with open(destination, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
+            with archive.open(source) as src, open(destination, "wb") as dst:
+                shutil.copyfileobj(src, dst)
 
             print(
-                f"Extracted {filename}: "
-                f"{os.path.getsize(destination)} bytes",
+                f"Extracted {filename}: {os.path.getsize(destination)} bytes",
                 flush=True,
             )
 
@@ -204,7 +196,6 @@ def produce_book_data_assets_databricks():
     # --------------------------------------------------------
 
     print("\n[6/7] UPLOADING FILES TO DATABRICKS", flush=True)
-
     print(f"Volume destination: {VOLUME_PATH}", flush=True)
 
     headers = {
@@ -212,8 +203,9 @@ def produce_book_data_assets_databricks():
         "Content-Type": "application/octet-stream",
     }
 
-    for filename in FILES_TO_UPLOAD:
+    uploaded_sizes = {}
 
+    for filename in FILES_TO_UPLOAD:
         local_path = os.path.join(EXTRACT_PATH, filename)
         remote_path = f"{VOLUME_PATH.rstrip('/')}/{filename}"
 
@@ -221,6 +213,7 @@ def produce_book_data_assets_databricks():
             raise FileNotFoundError(local_path)
 
         file_size = os.path.getsize(local_path)
+        uploaded_sizes[filename] = file_size
 
         print("\n" + "-" * 50, flush=True)
         print(f"Uploading: {filename}", flush=True)
@@ -228,13 +221,9 @@ def produce_book_data_assets_databricks():
         print(f"Destination: {remote_path}", flush=True)
 
         encoded_path = quote(remote_path, safe="/")
-
-        upload_url = (
-            f"{databricks_host}/api/2.0/fs/files{encoded_path}"
-        )
+        upload_url = f"{databricks_host}/api/2.0/fs/files{encoded_path}"
 
         with open(local_path, "rb") as file:
-
             response = requests.put(
                 upload_url,
                 headers=headers,
@@ -244,35 +233,32 @@ def produce_book_data_assets_databricks():
             )
 
         if response.status_code != 204:
-            print(
-                f"UPLOAD FAILED: HTTP {response.status_code}",
-                flush=True,
-            )
-            print(
-                f"Response: {response.text[:2000]}",
-                flush=True,
-            )
-
+            print(f"UPLOAD FAILED: HTTP {response.status_code}", flush=True)
+            print(f"Response: {response.text[:2000]}", flush=True)
             response.raise_for_status()
-
-            raise RuntimeError(
-                f"Unexpected upload status: {response.status_code}"
-            )
 
         print(f"SUCCESS: {filename} uploaded", flush=True)
 
     # --------------------------------------------------------
-    # 7. FINISH
+    # 7. FINISH & EMIT ASSET EVENTS
     # --------------------------------------------------------
 
     print("\n[7/7] VERIFYING UPLOADS", flush=True)
 
     for filename in FILES_TO_UPLOAD:
-
         remote_path = f"{VOLUME_PATH.rstrip('/')}/{filename}"
-
         print(f"Uploaded: {remote_path}", flush=True)
 
     print("\n" + "=" * 70, flush=True)
     print("PIPELINE COMPLETED SUCCESSFULLY", flush=True)
     print("=" * 70, flush=True)
+
+    # Emitovanie udalostí pre oba assety v @asset.multi
+    yield Metadata(
+        books_asset,
+        {"volume_path": f"{VOLUME_PATH}/Books.csv", "bytes": uploaded_sizes["Books.csv"]},
+    )
+    yield Metadata(
+        ratings_asset,
+        {"volume_path": f"{VOLUME_PATH}/Ratings.csv", "bytes": uploaded_sizes["Ratings.csv"]},
+    )
