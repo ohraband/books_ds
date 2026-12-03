@@ -30,11 +30,11 @@ FILES_TO_UPLOAD = [
 # ============================================================
 
 books_asset = Asset(
-    "databricks://book-recommendation/Books.csv"
+    "databricks://main/default/Books"
 )
 
 ratings_asset = Asset(
-    "databricks://book-recommendation/Ratings.csv"
+    "databricks://main/default/Ratings"
 )
 
 
