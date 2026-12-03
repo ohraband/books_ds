@@ -1,4 +1,3 @@
-import logging
 import os
 import zipfile
 import shutil
@@ -16,7 +15,7 @@ DATASET = "arashnic/book-recommendation-dataset"
 DOWNLOAD_PATH = "/tmp/book-recommendation"
 EXTRACT_PATH = os.path.join(DOWNLOAD_PATH, "extracted")
 
-# CHANGE THIS TO YOUR UNITY CATALOG VOLUME
+# Unity Catalog Volume
 VOLUME_PATH = "/Volumes/data_books_ds/default/books_volume"
 
 FILES_TO_UPLOAD = [
@@ -29,12 +28,15 @@ FILES_TO_UPLOAD = [
 # AIRFLOW ASSETS
 # ============================================================
 
+# Format required by the Airflow Databricks asset provider:
+# databricks://catalog/schema/table
+
 books_asset = Asset(
-    "databricks://main/default/Books"
+    "databricks://data_books_ds/default/Books"
 )
 
 ratings_asset = Asset(
-    "databricks://main/default/Ratings"
+    "databricks://data_books_ds/default/Ratings"
 )
 
 
@@ -51,7 +53,7 @@ def produce_book_data_assets_databricks():
     import requests
 
     from airflow.sdk.bases.hook import BaseHook
-    from airflow.exceptions import AirflowNotFoundException
+    from kaggle.api.kaggle_api_extended import KaggleApi
 
     print("\n" + "=" * 70, flush=True)
     print("BOOK RECOMMENDATION PIPELINE STARTED", flush=True)
@@ -63,17 +65,14 @@ def produce_book_data_assets_databricks():
 
     print("\n[1/7] RETRIEVING KAGGLE CONNECTION", flush=True)
 
-    try:
-        kaggle_conn = BaseHook.get_connection("kaggle_conn")
+    kaggle_conn = BaseHook.get_connection("kaggle_conn")
 
-        if not kaggle_conn.login or not kaggle_conn.password:
-            raise ValueError("Kaggle username or API key is missing")
+    if not kaggle_conn.login or not kaggle_conn.password:
+        raise ValueError(
+            "Kaggle username or API key is missing"
+        )
 
-        print("SUCCESS: Kaggle connection found", flush=True)
-
-    except Exception as exc:
-        print(f"KAGGLE CONNECTION ERROR: {exc}", flush=True)
-        raise
+    print("SUCCESS: Kaggle connection found", flush=True)
 
     # --------------------------------------------------------
     # 2. RETRIEVE DATABRICKS CONNECTION
@@ -81,28 +80,26 @@ def produce_book_data_assets_databricks():
 
     print("\n[2/7] RETRIEVING DATABRICKS CONNECTION", flush=True)
 
-    try:
-        databricks_conn = BaseHook.get_connection("databricks_conn")
+    databricks_conn = BaseHook.get_connection("databricks_conn")
 
-        databricks_host = (databricks_conn.host or "").strip().rstrip("/")
-        databricks_token = databricks_conn.password
+    databricks_host = (
+        databricks_conn.host or ""
+    ).strip().rstrip("/")
 
-        if not databricks_host:
-            raise ValueError("Databricks connection host is missing")
+    databricks_token = databricks_conn.password
 
-        if not databricks_token:
-            raise ValueError("Databricks access token is missing")
+    if not databricks_host:
+        raise ValueError("Databricks connection host is missing")
 
-        if not databricks_host.startswith("https://"):
-            databricks_host = "https://" + databricks_host
+    if not databricks_token:
+        raise ValueError("Databricks access token is missing")
 
-        print("SUCCESS: Databricks connection found", flush=True)
-        print(f"Workspace host: {databricks_host}", flush=True)
-        print("Access token: configured (hidden)", flush=True)
+    if not databricks_host.startswith("https://"):
+        databricks_host = "https://" + databricks_host
 
-    except Exception as exc:
-        print(f"DATABRICKS CONNECTION ERROR: {exc}", flush=True)
-        raise
+    print("SUCCESS: Databricks connection found", flush=True)
+    print(f"Workspace host: {databricks_host}", flush=True)
+    print("Access token: configured (hidden)", flush=True)
 
     # --------------------------------------------------------
     # 3. AUTHENTICATE WITH KAGGLE
@@ -112,8 +109,6 @@ def produce_book_data_assets_databricks():
 
     os.environ["KAGGLE_USERNAME"] = kaggle_conn.login
     os.environ["KAGGLE_KEY"] = kaggle_conn.password
-
-    from kaggle.api.kaggle_api_extended import KaggleApi
 
     api = KaggleApi()
     api.authenticate()
@@ -136,6 +131,12 @@ def produce_book_data_assets_databricks():
 
     if os.path.exists(zip_path):
         os.remove(zip_path)
+
+    # Remove old extracted files before downloading
+    for filename in FILES_TO_UPLOAD:
+        old_file = os.path.join(EXTRACT_PATH, filename)
+        if os.path.exists(old_file):
+            os.remove(old_file)
 
     print(f"Dataset: {DATASET}", flush=True)
 
@@ -167,10 +168,10 @@ def produce_book_data_assets_databricks():
 
         for filename in FILES_TO_UPLOAD:
 
-            # Support files stored inside subdirectories in the ZIP
             matches = [
                 name for name in available_files
                 if name.split("/")[-1] == filename
+                and not name.endswith("/")
             ]
 
             if not matches:
@@ -226,7 +227,6 @@ def produce_book_data_assets_databricks():
         print(f"File size: {file_size} bytes", flush=True)
         print(f"Destination: {remote_path}", flush=True)
 
-        # Files API 2.0 upload endpoint
         encoded_path = quote(remote_path, safe="/")
 
         upload_url = (
@@ -248,7 +248,10 @@ def produce_book_data_assets_databricks():
                 f"UPLOAD FAILED: HTTP {response.status_code}",
                 flush=True,
             )
-            print(f"Response: {response.text[:2000]}", flush=True)
+            print(
+                f"Response: {response.text[:2000]}",
+                flush=True,
+            )
 
             response.raise_for_status()
 
@@ -273,9 +276,3 @@ def produce_book_data_assets_databricks():
     print("\n" + "=" * 70, flush=True)
     print("PIPELINE COMPLETED SUCCESSFULLY", flush=True)
     print("=" * 70, flush=True)
-
-
-
-
-
-
