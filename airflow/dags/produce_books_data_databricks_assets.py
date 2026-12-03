@@ -18,6 +18,7 @@ EXTRACT_PATH = os.path.join(DOWNLOAD_PATH, "extracted")
 # Databricks Workspace Host (bez https:// a bez lomky na konci)
 DATABRICKS_HOST = "dbc-829dfba8-d128.cloud.databricks.com"
 
+
 # Unity Catalog Volume
 VOLUME_PATH = "/Volumes/data_books_ds/default/books_volume"
 
@@ -56,87 +57,57 @@ ratings_asset = Asset(
 def produce_book_data_assets_databricks():
 
     import requests
+    import airflow
+    import logging
 
     from airflow.sdk.bases.hook import BaseHook
-    from kaggle.api.kaggle_api_extended import KaggleApi
+    from airflow.exceptions import AirflowNotFoundException
 
     print("\n" + "=" * 70, flush=True)
     print("BOOK RECOMMENDATION PIPELINE STARTED", flush=True)
     print("=" * 70, flush=True)
 
-
-# --------------------------------------------------------
-    # 0. START
-    # --------------------------------------------------------
-
-    print("\n" + "=" * 70, flush=True)
-    print("BOOK RECOMMENDATION PIPELINE STARTED", flush=True)
-    print("=" * 70, flush=True)
+    logging.info("Pipeline started")
+    logging.info("Airflow version: %s", airflow.__version__)
 
     print(f"Python executable: {os.sys.executable}", flush=True)
     print(f"Airflow home: {os.environ.get('AIRFLOW_HOME')}", flush=True)
     print(f"Airflow config: {os.environ.get('AIRFLOW_CONFIG')}", flush=True)
 
     # --------------------------------------------------------
-    # 1. KAGGLE CONNECTION
+    # 1. CHECK KAGGLE CONNECTION
     # --------------------------------------------------------
 
-    print("\n[1/8] CHECKING KAGGLE CONNECTION", flush=True)
+    print("\n[1/7] CHECKING KAGGLE CONNECTION", flush=True)
 
-   
-    kaggle_conn = BaseHook.get_connection("kaggle_conn")
+    try:
+        kaggle_conn = BaseHook.get_connection("kaggle_conn")
 
-    print("SUCCESS: kaggle_conn FOUND", flush=True)
-    print(f"Connection ID: {kaggle_conn.conn_id}", flush=True)
-    print(f"Connection type: {kaggle_conn.conn_type}", flush=True)
-    print(f"Username present: {bool(kaggle_conn.login)}", flush=True)
-    print(f"Password present: {bool(kaggle_conn.password)}", flush=True)
+        print("SUCCESS: kaggle_conn FOUND", flush=True)
+        print(f"Connection ID: {kaggle_conn.conn_id}", flush=True)
+        print(f"Connection type: {kaggle_conn.conn_type}", flush=True)
+        print(f"Username present: {bool(kaggle_conn.login)}", flush=True)
+        print(f"Password present: {bool(kaggle_conn.password)}", flush=True)
 
+    except AirflowNotFoundException as exc:
+        print("ERROR: kaggle_conn NOT FOUND", flush=True)
+        print(f"Exception: {exc}", flush=True)
+        print(
+            "Check whether the task and Airflow UI use the same metadata database.",
+            flush=True,
+        )
+        raise
 
+    except Exception as exc:
+        print("UNEXPECTED ERROR RETRIEVING KAGGLE CONNECTION", flush=True)
+        print(f"Error type: {type(exc).__name__}", flush=True)
+        print(f"Error: {exc}", flush=True)
+        raise
 
     if not kaggle_conn.login or not kaggle_conn.password:
         raise ValueError(
             "Kaggle connection exists but username or API key is missing"
         )
-
-    # --------------------------------------------------------
-    # 2. KAGGLE AUTHENTICATION
-    # --------------------------------------------------------
-
-    print("\n[2/8] CONFIGURING KAGGLE AUTHENTICATION", flush=True)
-
-    os.environ["KAGGLE_USERNAME"] = kaggle_conn.login
-    os.environ["KAGGLE_KEY"] = kaggle_conn.password
-
-    print("KAGGLE_USERNAME configured", flush=True)
-    print("KAGGLE_KEY configured (value hidden)", flush=True)
-
-    print("Importing Kaggle API...", flush=True)
-
-    from kaggle.api.kaggle_api_extended import KaggleApi
-
-    print("Creating Kaggle API client...", flush=True)
-
-    api = KaggleApi()
-
-    print("Authenticating with Kaggle...", flush=True)
-
-    api.authenticate()
-
-    print("SUCCESS: Kaggle authentication completed", flush=True)
-
-    # --------------------------------------------------------
-    # 1. RETRIEVE KAGGLE CONNECTION
-    # --------------------------------------------------------
-
-    print("\n[1/7] RETRIEVING KAGGLE CONNECTION", flush=True)
-
-    kaggle_conn = BaseHook.get_connection("kaggle_conn")
-
-    if not kaggle_conn.login or not kaggle_conn.password:
-        raise ValueError("Kaggle username or API key is missing")
-
-    print("SUCCESS: Kaggle connection found", flush=True)
 
     # --------------------------------------------------------
     # 2. RETRIEVE DATABRICKS CONNECTION
@@ -165,12 +136,22 @@ def produce_book_data_assets_databricks():
     # 3. AUTHENTICATE WITH KAGGLE
     # --------------------------------------------------------
 
-    print("\n[3/7] AUTHENTICATING WITH KAGGLE", flush=True)
+    print("\n[3/7] CONFIGURING KAGGLE AUTHENTICATION", flush=True)
 
     os.environ["KAGGLE_USERNAME"] = kaggle_conn.login
     os.environ["KAGGLE_KEY"] = kaggle_conn.password
 
+    print("KAGGLE_USERNAME configured", flush=True)
+    print("KAGGLE_KEY configured (value hidden)", flush=True)
+
+    print("Importing Kaggle API...", flush=True)
+
+    from kaggle.api.kaggle_api_extended import KaggleApi
+
+    print("Creating Kaggle API client...", flush=True)
     api = KaggleApi()
+
+    print("Authenticating with Kaggle...", flush=True)
     api.authenticate()
 
     print("SUCCESS: Kaggle authentication completed", flush=True)
@@ -314,7 +295,7 @@ def produce_book_data_assets_databricks():
     print("PIPELINE COMPLETED SUCCESSFULLY", flush=True)
     print("=" * 70, flush=True)
 
-    # Emitovanie udalostí pre oba assety v @asset.multi
+    
     yield Metadata(
         books_asset,
         {"volume_path": f"{VOLUME_PATH}/Books.csv", "bytes": uploaded_sizes["Books.csv"]},
