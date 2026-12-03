@@ -73,9 +73,6 @@ def produce_book_data_assets_databricks():
     print("BOOK RECOMMENDATION PIPELINE STARTED", flush=True)
     print("=" * 70, flush=True)
 
-    logging.info("Pipeline started")
-    logging.info("Airflow version: %s", airflow.__version__)
-
     print(f"Python executable: {os.sys.executable}", flush=True)
     print(f"Airflow home: {os.environ.get('AIRFLOW_HOME')}", flush=True)
     print(f"Airflow config: {os.environ.get('AIRFLOW_CONFIG')}", flush=True)
