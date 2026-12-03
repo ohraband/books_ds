@@ -26,6 +26,10 @@
 
 from airflow.sdk import Asset, asset
 
+import logging
+import os
+import zipfile
+
 books_asset = Asset("s3://book-recommendation/raw/Books.csv")
 ratings_asset = Asset("s3://book-recommendation/raw/Ratings.csv")
 
