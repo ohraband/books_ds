@@ -25,8 +25,6 @@
 
 
 from airflow.sdk import Asset, asset
-from airflow.providers.amazon.aws.hooks.s3 import S3Hook
-from kaggle.api.kaggle_api_extended import KaggleApi
 
 import logging
 import os
@@ -43,4 +41,6 @@ ratings_asset = Asset("s3://book-recommendation/raw/Ratings.csv")
     outlets=[books_asset, ratings_asset],
 )
 def produce_book_data_assets():
+    from airflow.providers.amazon.aws.hooks.s3 import S3Hook
+    from kaggle.api.kaggle_api_extended import KaggleApi
     pass

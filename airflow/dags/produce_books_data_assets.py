@@ -4,8 +4,6 @@ import os
 import zipfile
 
 from airflow.sdk import Asset, asset
-from airflow.providers.amazon.aws.hooks.s3 import S3Hook
-from kaggle.api.kaggle_api_extended import KaggleApi
 
 
 books_asset = Asset("s3://book-recommendation/raw/Books.csv")
@@ -17,6 +15,9 @@ ratings_asset = Asset("s3://book-recommendation/raw/Ratings.csv")
     outlets=[books_asset, ratings_asset]
 )
 def produce_book_data_assets():
+
+    from kaggle.api.kaggle_api_extended import KaggleApi
+    from airflow.providers.amazon.aws.hooks.s3 import S3Hook
 
     # Define dataset and download location
     dataset = "arashnic/book-recommendation-dataset"
