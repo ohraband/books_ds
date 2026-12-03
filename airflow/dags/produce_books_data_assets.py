@@ -5,17 +5,10 @@ import zipfile
 from airflow.sdk import Asset, asset
 
 
-# S3 configuration
 BUCKET_NAME = "books-files-807935247753-eu-north-1-an"
 
-# Airflow assets
-books_asset = Asset(
-    f"s3://{BUCKET_NAME}/raw/Books.csv"
-)
-
-ratings_asset = Asset(
-    f"s3://{BUCKET_NAME}/raw/Ratings.csv"
-)
+books_asset = Asset(f"s3://{BUCKET_NAME}/raw/Books.csv")
+ratings_asset = Asset(f"s3://{BUCKET_NAME}/raw/Ratings.csv")
 
 
 @asset.multi(
@@ -24,40 +17,90 @@ ratings_asset = Asset(
 )
 def produce_book_data_assets():
 
-    # Imports inside the task to avoid DAG parsing side effects
+    import airflow
     from airflow.sdk.bases.hook import BaseHook
     from airflow.providers.amazon.aws.hooks.s3 import S3Hook
+    from airflow.exceptions import AirflowNotFoundException
     from kaggle.api.kaggle_api_extended import KaggleApi
 
+    print("\n" + "=" * 60)
+    print("STARTING BOOK DATA ASSET PIPELINE")
+    print("=" * 60)
+
     # --------------------------------------------------
-    # 1. Retrieve Kaggle credentials from Airflow
+    # 1. Airflow environment diagnostics
     # --------------------------------------------------
 
-    logging.info("Retrieving Kaggle credentials")
+    print("\n[DEBUG 1] AIRFLOW ENVIRONMENT")
 
-    kaggle_conn = BaseHook.get_connection("kaggle_conn")
+    print(f"Airflow version: {airflow.__version__}")
+    print(f"Python executable: {os.sys.executable}")
+    print(f"AIRFLOW_HOME: {os.environ.get('AIRFLOW_HOME')}")
+    print(f"AIRFLOW_CONFIG: {os.environ.get('AIRFLOW_CONFIG')}")
+
+    # --------------------------------------------------
+    # 2. Check Kaggle connection
+    # --------------------------------------------------
+
+    print("\n[DEBUG 2] CHECKING KAGGLE CONNECTION")
+
+    try:
+        kaggle_conn = BaseHook.get_connection("kaggle_conn")
+
+        print("SUCCESS: kaggle_conn was found")
+        print(f"Connection ID: {kaggle_conn.conn_id}")
+        print(f"Connection type: {kaggle_conn.conn_type}")
+        print(f"Username exists: {bool(kaggle_conn.login)}")
+        print(f"Password exists: {bool(kaggle_conn.password)}")
+
+    except AirflowNotFoundException as exc:
+
+        print("ERROR: kaggle_conn was NOT found")
+        print(f"Exception: {exc}")
+
+        raise
+
+    except Exception as exc:
+
+        print("UNEXPECTED CONNECTION ERROR")
+        print(f"Exception type: {type(exc).__name__}")
+        print(f"Exception: {exc}")
+
+        raise
 
     if not kaggle_conn.login or not kaggle_conn.password:
         raise ValueError(
-            "Kaggle connection must contain a username and API key"
+            "Kaggle connection exists but username or API key is missing"
         )
 
-    # Configure Kaggle authentication
+    # --------------------------------------------------
+    # 3. Configure Kaggle authentication
+    # --------------------------------------------------
+
+    print("\n[DEBUG 3] CONFIGURING KAGGLE")
+
     os.environ["KAGGLE_USERNAME"] = kaggle_conn.login
     os.environ["KAGGLE_KEY"] = kaggle_conn.password
 
+    print("KAGGLE_USERNAME configured:", bool(os.environ.get("KAGGLE_USERNAME")))
+    print("KAGGLE_KEY configured:", bool(os.environ.get("KAGGLE_KEY")))
+
     # --------------------------------------------------
-    # 2. Authenticate with Kaggle
+    # 4. Authenticate with Kaggle
     # --------------------------------------------------
+
+    print("\n[DEBUG 4] KAGGLE AUTHENTICATION")
 
     api = KaggleApi()
     api.authenticate()
 
-    logging.info("Successfully authenticated with Kaggle")
+    print("SUCCESS: Kaggle authentication completed")
 
     # --------------------------------------------------
-    # 3. Download dataset
+    # 5. Download dataset
     # --------------------------------------------------
+
+    print("\n[DEBUG 5] DOWNLOADING DATASET")
 
     dataset = "arashnic/book-recommendation-dataset"
 
@@ -67,7 +110,8 @@ def produce_book_data_assets():
     os.makedirs(download_path, exist_ok=True)
     os.makedirs(extract_path, exist_ok=True)
 
-    logging.info("Downloading Kaggle dataset: %s", dataset)
+    print(f"Dataset: {dataset}")
+    print(f"Download path: {download_path}")
 
     api.dataset_download_files(
         dataset,
@@ -82,20 +126,24 @@ def produce_book_data_assets():
 
     if not os.path.isfile(zip_path):
         raise FileNotFoundError(
-            f"Kaggle download did not produce expected file: {zip_path}"
+            f"Expected ZIP file not found: {zip_path}"
         )
 
+    print(f"Downloaded ZIP: {zip_path}")
+
     # --------------------------------------------------
-    # 4. Extract required CSV files
+    # 6. Extract CSV files
     # --------------------------------------------------
+
+    print("\n[DEBUG 6] EXTRACTING CSV FILES")
 
     required_files = ["Books.csv", "Ratings.csv"]
-
-    logging.info("Extracting required files from %s", zip_path)
 
     with zipfile.ZipFile(zip_path, "r") as archive:
 
         available_files = archive.namelist()
+
+        print("Files in dataset:", available_files)
 
         for filename in required_files:
 
@@ -106,21 +154,28 @@ def produce_book_data_assets():
 
             archive.extract(filename, extract_path)
 
-    logging.info("Successfully extracted CSV files")
+            print(f"Extracted: {filename}")
 
     # --------------------------------------------------
-    # 5. Connect to AWS S3
+    # 7. Check AWS connection
     # --------------------------------------------------
+
+    print("\n[DEBUG 7] CHECKING AWS CONNECTION")
 
     s3_hook = S3Hook(aws_conn_id="aws_conn")
 
+    print("SUCCESS: S3Hook initialized")
+
     # --------------------------------------------------
-    # 6. Upload Books.csv
+    # 8. Upload Books.csv
     # --------------------------------------------------
+
+    print("\n[DEBUG 8] UPLOADING BOOKS.CSV")
 
     books_file = os.path.join(extract_path, "Books.csv")
 
-    logging.info("Uploading Books.csv to S3")
+    print(f"Source: {books_file}")
+    print(f"Destination bucket: {BUCKET_NAME}")
 
     s3_hook.load_file(
         filename=books_file,
@@ -129,13 +184,18 @@ def produce_book_data_assets():
         replace=True,
     )
 
+    print("SUCCESS: Books.csv uploaded")
+
     # --------------------------------------------------
-    # 7. Upload Ratings.csv
+    # 9. Upload Ratings.csv
     # --------------------------------------------------
+
+    print("\n[DEBUG 9] UPLOADING RATINGS.CSV")
 
     ratings_file = os.path.join(extract_path, "Ratings.csv")
 
-    logging.info("Uploading Ratings.csv to S3")
+    print(f"Source: {ratings_file}")
+    print(f"Destination bucket: {BUCKET_NAME}")
 
     s3_hook.load_file(
         filename=ratings_file,
@@ -144,7 +204,8 @@ def produce_book_data_assets():
         replace=True,
     )
 
-    logging.info(
-        "Successfully uploaded Books.csv and Ratings.csv to s3://%s/raw/",
-        BUCKET_NAME,
-    )
+    print("SUCCESS: Ratings.csv uploaded")
+
+    print("\n" + "=" * 60)
+    print("PIPELINE COMPLETED SUCCESSFULLY")
+    print("=" * 60)
