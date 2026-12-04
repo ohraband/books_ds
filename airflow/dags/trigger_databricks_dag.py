@@ -1,6 +1,6 @@
 from airflow.sdk import DAG
 from airflow.providers.databricks.operators.databricks import DatabricksRunNowOperator
-from produce_data_assets import posts_asset, users_asset
+from produce_data_assets import books_asset, ratings_asset
 
 with DAG(
     dag_id="trigger_databricks_workflow_dag",
