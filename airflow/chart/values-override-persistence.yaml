@@ -46,6 +46,7 @@ logs:
   persistence:
     # Enable persistent volume for storing logs
     enabled: True
+    existingClaim: airflow-logs-pvc
 
     size: 5Gi
 

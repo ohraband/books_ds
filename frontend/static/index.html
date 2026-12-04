@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book Match — recommendations</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="eyebrow">YOUR NEXT GOOD READ</div>
+      <h1>Find books with<br><em>similar readers.</em></h1>
+      <p class="intro">Enter a book title to discover books whose ratings move with its readers — plus the least-correlated matches.</p>
+    </header>
+
+    <section class="search-card">
+      <form id="search-form">
+        <label for="title">Book title</label>
+        <input id="title" name="title" placeholder="e.g. The Fellowship of the Ring" required>
+        <label for="author">Author <span>(optional)</span></label>
+        <input id="author" name="author" placeholder="e.g. J. R. R. Tolkien">
+        <div class="controls">
+          <div><label for="top_n">Results</label><select id="top_n"><option>0</option><option>1</option><option>5</option><option selected>10</option><option>20</option></select></div>
+          <div><label for="min_raters">Minimum shared ratings</label><select id="min_raters"><option>0</option><option>1</option><option>5</option><option selected>8</option><option>10</option><option>20</option></select></div>
+          <div><label for="direction">Show</label><select id="direction"><option value="both" selected>Top + least correlated</option><option value="top">Top correlated</option><option value="worst">Least correlated</option></select></div>
+        </div>
+        <button id="submit" type="submit">Find recommendations <span>→</span></button>
+      </form>
+    </section>
+
+    <div id="status" role="status" aria-live="polite"></div>
+    <section id="results" hidden>
+      <div id="target" class="target"></div>
+      <div class="result-grid">
+        <section><h2>Readers also liked</h2><p class="section-note">Most positively correlated</p><div id="top-list" class="book-list"></div></section>
+        <section><h2>Different reading taste</h2><p class="section-note">Least positively correlated</p><div id="worst-list" class="book-list"></div></section>
+      </div>
+    </section>
+    <footer>Powered by your Databricks book ratings dataset.</footer>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

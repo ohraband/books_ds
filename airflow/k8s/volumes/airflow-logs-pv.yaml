@@ -4,6 +4,7 @@ metadata:
   name: airflow-logs-pv
 spec:
   storageClassName: manual
+  persistentVolumeReclaimPolicy: Delete
   capacity:
     storage: 5Gi
   accessModes:

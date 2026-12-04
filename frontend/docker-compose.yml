@@ -1,0 +1,11 @@
+services:
+  book-recommendation:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: book-recommendation
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    restart: unless-stopped
