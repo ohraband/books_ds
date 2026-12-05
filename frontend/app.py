@@ -1,6 +1,6 @@
-
 import os
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -9,245 +9,154 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-# Load environment variables from .env
-load_dotenv()
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+load_dotenv(BASE_DIR / ".env")
 
-app = FastAPI(title="Book Recommendation Web")
+app = FastAPI(title="Book Match", version="1.0.0")
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
-app.mount(
-    "/static",
-    StaticFiles(directory="static"),
-    name="static"
-)
+DATABRICKS_APP_URL = os.getenv("DATABRICKS_APP_URL", "").rstrip("/")
+DATABRICKS_HOST = os.getenv("DATABRICKS_HOST", "").rstrip("/")
+DATABRICKS_CLIENT_ID = os.getenv("DATABRICKS_CLIENT_ID", "")
+DATABRICKS_CLIENT_SECRET = os.getenv("DATABRICKS_CLIENT_SECRET", "")
+LOCAL_API_URL = os.getenv("LOCAL_API_URL", "").rstrip("/")
 
-# Configuration
-DATABRICKS_APP_URL = os.getenv(
-    "DATABRICKS_APP_URL", ""
-).rstrip("/")
-
-DATABRICKS_HOST = os.getenv(
-    "DATABRICKS_HOST", ""
-).rstrip("/")
-
-DATABRICKS_CLIENT_ID = os.getenv(
-    "DATABRICKS_CLIENT_ID", ""
-)
-
-DATABRICKS_CLIENT_SECRET = os.getenv(
-    "DATABRICKS_CLIENT_SECRET", ""
-)
-
-LOCAL_API_URL = os.getenv(
-    "LOCAL_API_URL", ""
-).rstrip("/")
-
-# OAuth cache
-_token = None
-_token_expires_at = 0
+_token: str | None = None
+_token_expires_at = 0.0
 
 
-@app.get("/")
+@app.get("/", include_in_schema=False)
 async def home():
-    return FileResponse("static/index.html")
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/api/debug-config")
 async def debug_config():
-    """Show which environment variables are loaded."""
     return {
         "DATABRICKS_HOST_set": bool(DATABRICKS_HOST),
-        "DATABRICKS_HOST_value": DATABRICKS_HOST or "NOT SET",
         "DATABRICKS_APP_URL_set": bool(DATABRICKS_APP_URL),
         "DATABRICKS_CLIENT_ID_set": bool(DATABRICKS_CLIENT_ID),
-        "DATABRICKS_CLIENT_SECRET_set": bool(
-            DATABRICKS_CLIENT_SECRET
-        ),
-        "LOCAL_API_URL": LOCAL_API_URL or "NOT SET",
-    }
-
-
-@app.get("/api/health")
-async def health():
-    return {
-        "ok": True,
-        "configured": bool(
-            LOCAL_API_URL or (
-                DATABRICKS_APP_URL
-                and DATABRICKS_HOST
-                and DATABRICKS_CLIENT_ID
-                and DATABRICKS_CLIENT_SECRET
-            )
-        )
+        "DATABRICKS_CLIENT_SECRET_set": bool(DATABRICKS_CLIENT_SECRET),
+        "LOCAL_API_URL_set": bool(LOCAL_API_URL),
+        "mode": "local" if LOCAL_API_URL else "databricks",
     }
 
 
 async def get_access_token() -> str:
-    """Retrieve and cache Databricks OAuth M2M token."""
-
     global _token, _token_expires_at
-
     if _token and time.time() < _token_expires_at - 60:
         return _token
 
-    if not all([
-        DATABRICKS_HOST,
-        DATABRICKS_CLIENT_ID,
-        DATABRICKS_CLIENT_SECRET
-    ]):
+    if not all((DATABRICKS_HOST, DATABRICKS_CLIENT_ID, DATABRICKS_CLIENT_SECRET)):
         raise HTTPException(
             status_code=500,
-            detail="Databricks OAuth configuration is incomplete."
-        )
-
-    token_url = f"{DATABRICKS_HOST}/oidc/v1/token"
-
-    async with httpx.AsyncClient(timeout=20) as client:
-        response = await client.post(
-            token_url,
-            data={
-                "grant_type": "client_credentials",
-                "client_id": DATABRICKS_CLIENT_ID,
-                "client_secret": DATABRICKS_CLIENT_SECRET,
-                "scope": "all-apis",
-            },
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded"
-            }
-        )
-
-    if response.is_error:
-        print("OAUTH STATUS:", response.status_code)
-        print("OAUTH RESPONSE:", response.text[:2000])
-
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "stage": "oauth",
-                "status": response.status_code,
-                "response": response.text[:2000]
-            }
+            detail="Databricks OAuth configuration is incomplete. Check your .env file.",
         )
 
     try:
-        data = response.json()
-        _token = data["access_token"]
-        _token_expires_at = (
-            time.time() + int(data.get("expires_in", 3600))
-        )
-        return _token
-
-    except Exception as e:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.post(
+                f"{DATABRICKS_HOST}/oidc/v1/token",
+                data={
+                    "grant_type": "client_credentials",
+                    "client_id": DATABRICKS_CLIENT_ID,
+                    "client_secret": DATABRICKS_CLIENT_SECRET,
+                    "scope": "all-apis",
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            response.raise_for_status()
+            data = response.json()
+            _token = data["access_token"]
+            _token_expires_at = time.time() + int(data.get("expires_in", 3600))
+            return _token
+    except httpx.HTTPStatusError as exc:
+        _token = None
+        _token_expires_at = 0.0
         raise HTTPException(
             status_code=502,
-            detail=f"Could not parse OAuth response: {str(e)}"
-        )
+            detail={"stage": "oauth", "status": exc.response.status_code,
+                    "response": exc.response.text[:1000]},
+        ) from exc
+    except (httpx.RequestError, ValueError, KeyError, TypeError) as exc:
+        _token = None
+        _token_expires_at = 0.0
+        raise HTTPException(status_code=502, detail=f"Databricks OAuth failed: {exc}") from exc
 
 
-async def call_recommender(
-    path: str,
-    params: dict[str, Any]
-):
-    """Call local recommender or deployed Databricks App."""
-
+async def upstream() -> tuple[str, dict[str, str]]:
     if LOCAL_API_URL:
-        base_url = LOCAL_API_URL
-        headers = {}
+        return LOCAL_API_URL, {}
+    if not DATABRICKS_APP_URL:
+        raise HTTPException(status_code=500, detail="DATABRICKS_APP_URL is not configured.")
+    token = await get_access_token()
+    return DATABRICKS_APP_URL, {"Authorization": f"Bearer {token}"}
 
-    else:
-        if not DATABRICKS_APP_URL:
-            raise HTTPException(
-                status_code=500,
-                detail="DATABRICKS_APP_URL is not configured."
-            )
 
-        base_url = DATABRICKS_APP_URL
-
-        token = await get_access_token()
-
-        headers = {
-            "Authorization": f"Bearer {token}"
-        }
-
-    request_url = f"{base_url}{path}"
-
-    print("REQUESTING:", request_url)
-    print("PARAMETERS:", params)
-
+async def call_recommender(path: str, params: dict[str, Any] | None = None):
+    base_url, headers = await upstream()
     try:
         async with httpx.AsyncClient(timeout=90) as client:
             response = await client.get(
-                request_url,
-                params=params,
-                headers=headers
+                f"{base_url}{path}", params=params or {}, headers=headers
             )
-
-    except httpx.RequestError as e:
-        print("CONNECTION ERROR:", str(e))
-
-        raise HTTPException(
-            status_code=502,
-            detail=f"Could not connect to recommender: {str(e)}"
-        )
-
-    print("DATABRICKS STATUS:", response.status_code)
-    print("DATABRICKS RESPONSE:", response.text[:3000])
-
-    if response.is_error:
-        raise HTTPException(
-            status_code=response.status_code,
-            detail={
-                "stage": "recommender",
-                "databricks_status": response.status_code,
-                "databricks_response": response.text[:3000]
-            }
-        )
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=504, detail="The recommender request timed out.") from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(status_code=502, detail=f"Could not connect to recommender: {exc}") from exc
 
     try:
-        return response.json()
+        payload = response.json()
+    except ValueError:
+        payload = {"message": "Recommender returned a non-JSON response.",
+                   "response": response.text[:1000]}
 
-    except Exception:
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "stage": "response_parsing",
-                "message": "Recommender returned non-JSON response.",
-                "status": response.status_code,
-                "response": response.text[:1500]
-            }
-        )
+    if response.is_error:
+        detail = payload.get("detail", payload) if isinstance(payload, dict) else payload
+        raise HTTPException(status_code=response.status_code, detail=detail)
+    return payload
+
+
+@app.get("/api/health")
+async def health():
+    configured = bool(LOCAL_API_URL or (DATABRICKS_APP_URL and DATABRICKS_HOST
+                     and DATABRICKS_CLIENT_ID and DATABRICKS_CLIENT_SECRET))
+    if not configured:
+        return {"ok": False, "configured": False, "recommender": None}
+    try:
+        result = await call_recommender("/health")
+        return {"ok": True, "configured": True, "recommender": result}
+    except HTTPException as exc:
+        return {"ok": False, "configured": True,
+                "recommender": {"status": exc.status_code, "detail": exc.detail}}
 
 
 @app.get("/api/recommend")
 async def recommend(
     title: str = Query(..., min_length=1),
     author: str | None = None,
-    top_n: int = 10,
-    min_raters: int = 8,
-    direction: str = "both"
+    top_n: int = Query(10, ge=0, le=100),
+    min_raters: int = Query(8, ge=0),
+    direction: str = Query("both", pattern="^(both|top|worst)$"),
+    fresh: bool = False,
 ):
-    return await call_recommender(
-        "/recommend",
-        {
-            "title": title,
-            "author": author,
-            "top_n": top_n,
-            "min_raters": min_raters,
-            "direction": direction
-        }
-    )
+    params: dict[str, Any] = {
+        "title": title, "top_n": top_n, "min_raters": min_raters,
+        "direction": direction, "fresh": str(fresh).lower(),
+    }
+    if author:
+        params["author"] = author
+    return await call_recommender("/recommend", params)
 
 
 @app.get("/api/works")
 async def works(
     title: str = "",
     author: str | None = None,
-    limit: int = 10
+    limit: int = Query(10, ge=1, le=100),
 ):
-    return await call_recommender(
-        "/works",
-        {
-            "title": title,
-            "author": author,
-            "limit": limit
-        }
-    )
+    params: dict[str, Any] = {"title": title, "limit": limit}
+    if author:
+        params["author"] = author
+    return await call_recommender("/works", params)

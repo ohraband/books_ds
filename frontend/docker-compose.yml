@@ -1,9 +1,6 @@
 services:
-  book-recommendation:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: book-recommendation
+  book-recommendation-web:
+    build: .
     ports:
       - "8000:8000"
     env_file:
