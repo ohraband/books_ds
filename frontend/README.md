@@ -1,5 +1,7 @@
 # Book Match — local web UI for your Databricks recommender
 
+docker compose up --build
+
 A small responsive website with a FastAPI backend proxy. The browser calls only this local backend; Databricks OAuth credentials are never sent to frontend JavaScript.
 
 ## 1. Configure Databricks

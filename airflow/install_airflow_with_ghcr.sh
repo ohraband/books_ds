@@ -42,9 +42,7 @@ helm upgrade --install "$RELEASE_NAME" apache-airflow/airflow \
     -f chart/values-override-persistence.yaml \
     --set-string images.airflow.repository="$IMAGE_NAME" \
     --set-string images.airflow.tag="$IMAGE_TAG" \
-    --debug \
-    --wait \
-    --timeout 10m
+    --debug
 
 # Wait for API server rollout
 kubectl rollout status deployment/"$RELEASE_NAME"-api-server \
