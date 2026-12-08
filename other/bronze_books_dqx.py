@@ -1,4 +1,11 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# dependencies = [
+#   "databricks-labs-dqx",
+# ]
+# ///
 # DBTITLE 1,Bronze DQX — Book-Crossing data quality
 # MAGIC %md
 # MAGIC # Bronze DQX — Book-Crossing data quality

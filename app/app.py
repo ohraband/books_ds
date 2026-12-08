@@ -37,8 +37,10 @@ from recommender import (
     CANDIDATES_SQL,
     WarmCache,
     freshness_stamp,
+    list_candidates,
     recommend_cached,
     recommend_pandas,
+    resolve_target,
 )
 
 app = FastAPI(
@@ -78,6 +80,23 @@ def query(sql, params):
             cur.execute(sql, parameters=params)
             cols = [c[0] for c in cur.description]
             return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+def _sparse_detail(c, title, author, err):
+    """Structured 422 body for a sparse-universe ValueError: the message
+    plus the other works the search matched (chosen target excluded), so
+    the caller can offer alternatives like 'maybe you wanted ...'."""
+    detail = {"message": str(err)}
+    try:
+        t = resolve_target(c.works, title, author)
+        exclude = (t["title_norm"], t["author_norm"]) if t else None
+        alts = list_candidates(c.works, title, author, limit=5, exclude=exclude)
+        if alts:
+            detail["alternatives"] = alts
+            detail["try"] = alts[0]["title"]
+    except Exception:
+        pass  # enrichment is best-effort — never mask the original error
+    return detail
 
 
 # ---------------------------------------------------------------------------
@@ -186,10 +205,19 @@ def recommend(
             t, top, worst = recommend_pandas(
                 query, title, author, top_n=top_n, min_raters=min_raters
             )
+        except KeyError as e:
+            # KeyError subclasses LookupError — without this it would leak
+            # as a fake 404 "not found" (engine bug must surface as 500)
+            raise HTTPException(status_code=500, detail=f"internal error: {e}")
         except LookupError as e:
             raise HTTPException(status_code=404, detail=str(e))
         except ValueError as e:
-            raise HTTPException(status_code=422, detail=str(e))
+            # enrich with alternatives from the warm cache when loaded
+            c = current_cache()
+            raise HTTPException(
+                status_code=422,
+                detail=_sparse_detail(c, title, author, e) if c is not None else str(e),
+            )
     else:
         c = current_cache()
         if c is None:
@@ -201,10 +229,14 @@ def recommend(
             t, top, worst = recommend_cached(
                 c, title, author, top_n=top_n, min_raters=min_raters
             )
+        except KeyError as e:
+            # KeyError subclasses LookupError — without this it would leak
+            # as a fake 404 "not found" (engine bug must surface as 500)
+            raise HTTPException(status_code=500, detail=f"internal error: {e}")
         except LookupError as e:
             raise HTTPException(status_code=404, detail=str(e))
         except ValueError as e:
-            raise HTTPException(status_code=422, detail=str(e))
+            raise HTTPException(status_code=422, detail=_sparse_detail(c, title, author, e))
 
     results = top + worst
     if direction != "both":
@@ -213,11 +245,25 @@ def recommend(
     # attach cover images from the warm cache's title -> image index
     # (available on the ?fresh=true path too, once the cache is loaded)
     c = current_cache()
+    alts = []
     if c is not None:
         for r in results:
             r["image_url"] = c.title_images.get(r["book"])
+        # "other possible matches": other works matching the same search
+        # (chosen target excluded), returned on EVERY successful response —
+        # including when the target clears min_raters — so same-title
+        # variants (e.g. author spelling variants of the same book) stay
+        # visible for the caller to pick instead. Informational only — the
+        # two-tier resolution (exact title first) never changes because of it
+        try:
+            alts = list_candidates(
+                c.works, title, author, limit=5,
+                exclude=(t["title_norm"], t["author_norm"]),
+            )
+        except Exception:
+            alts = []
 
-    return {
+    response = {
         "target": {
             "title": t["book_title"],
             "author": t["book_author"],
@@ -228,6 +274,9 @@ def recommend(
         },
         "results": results,
     }
+    if alts:
+        response["alternatives"] = alts
+    return response
 
 
 if __name__ == "__main__":

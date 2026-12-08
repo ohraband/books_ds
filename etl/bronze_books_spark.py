@@ -51,7 +51,7 @@ books_raw = (spark.read
 ratings_schema = StructType([
     StructField('user_id',        LongType()),
     StructField('isbn',          StringType()),
-    StructField('book_rating',   LongType()),      # LONG: matches bronze_ratings written by the pandas variant
+    StructField('book_rating',   LongType()),  
     StructField('_corrupt_record', StringType()),
 ])
 
@@ -83,7 +83,7 @@ display(ratings_raw.drop('_corrupt_record').limit(5))
 # MAGIC %md
 # MAGIC #### Raw source inconsistencies (Spark variant — verified by this run)
 # MAGIC
-# MAGIC * **Escaped quotes / embedded newlines in BX-Books.csv** — 19 records (some spanning multiple physical lines) have `\"`-escaped quotes in titles. pandas' C parser counted them as bad lines and skipped them; Spark's `multiLine` CSV parser reads them all correctly. Verified set-difference: this bronze table has **19 more genuine book rows** than the pandas variant (271,378 vs 271,359), and **0 rows exist only in the pandas parse**. `bronze_books_rejects` stays empty for the current file — it is the safety net for future drops that are *genuinely* malformed.
+# MAGIC * **Escaped quotes / embedded newlines in BX-Books.csv** — 19 records (some spanning multiple physical lines) have `\"`-escaped quotes in titles. pandas' C parser counted them as bad lines and skipped them; Spark's `multiLine` CSV parser reads them all correctly. Verified set-difference: this bronze table has **19 more genuine book rows** than the pandas variant (271,378 vs 271,359). `bronze_books_rejects` stays empty for the current file — it is the safety net for future drops that are *genuinely* malformed.
 # MAGIC * **Tab-suffixed ISBN** — at least one source ISBN carries a trailing tab (`0486404242\t`). `F.trim` only strips spaces, so cleaning uses a `\s`-regex trim; the row joins correctly after trimming (verified present in the table). The same trim exposes **1 whitespace-masked exact duplicate**, dropped in cell 2 — the pandas variant dropped that duplicate too.
 # MAGIC * **`year_of_publication` mixed types** — the 3 "text-year" rows the pandas parse shifted are parsed correctly by Spark (**0 NULL years** after cast); the cast stays as a defensive rule.
 # MAGIC * **Encoding** — the file decodes correctly as cp1251, but some non-English titles (e.g. `"GГ?В¶ttin"`) are mojibake already baked into the source. Not fixable by encoding choice; a silver layer should detect/repair (e.g. `ftfy`) or flag affected rows.
@@ -215,4 +215,3 @@ display(spark.sql("""
 # MAGIC #### Why this variant exists — pipeline readiness
 # MAGIC
 # MAGIC * This is the Spark-native counterpart of `bronze_books`, intended as the base for the scheduled pipeline: distributed CSV read (scales with volume size), malformed rows quarantined instead of dropped, and direct `saveAsTable` publication without a pandas round-trip.
-# MAGIC * When promoting to a pipeline: wrap cells 1-4 as an SDP (Spark Declarative Pipeline) flow or a scheduled job, switch `mode('overwrite')` to an incremental write pattern (e.g. `replaceWhere` on an ingestion date), and add expectations for the quality rules above (null ISBN, invalid year, implicit-rating share).

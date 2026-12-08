@@ -37,7 +37,9 @@ SELECT book_title, book_author, year, title_norm, author_norm, raters, avg_ratin
 FROM {CATALOG}.default.gold_work_stats
 WHERE (%(title)s = '' OR contains(lower(book_title), lower(%(title)s)))
   AND (%(author)s = '' OR contains(author_norm, lower(%(author)s)))
-ORDER BY raters DESC, book_title
+ORDER BY CASE WHEN %(title)s = '' OR lower(book_title) = lower(%(title)s) THEN 0 ELSE 1 END,
+         CASE WHEN %(author)s = '' OR author_norm = lower(%(author)s) THEN 0 ELSE 1 END,
+         raters DESC, book_title
 LIMIT 1
 """
 
@@ -46,7 +48,9 @@ SELECT book_title, book_author, year, title_norm, author_norm, raters, avg_ratin
 FROM {CATALOG}.default.gold_work_stats
 WHERE (%(title)s = '' OR contains(lower(book_title), lower(%(title)s)))
   AND (%(author)s = '' OR contains(author_norm, lower(%(author)s)))
-ORDER BY raters DESC, book_title
+ORDER BY CASE WHEN %(title)s = '' OR lower(book_title) = lower(%(title)s) THEN 0 ELSE 1 END,
+         CASE WHEN %(author)s = '' OR author_norm = lower(%(author)s) THEN 0 ELSE 1 END,
+         raters DESC, book_title
 LIMIT %(limit)s
 """
 
@@ -215,7 +219,8 @@ def _as_rows(df, direction):
 
 def _score(lib, t, top_n, min_raters, deduped=False):
     """Shared correlation math — same steps as the notebook engine.
-    Raises ValueError when the target is below the min_raters threshold.
+    Raises ValueError when the target is below the min_raters threshold,
+    and when no OTHER book reaches it (nothing to correlate).
 
     deduped=False: lib = the target readers' RAW rating rows (user_id,
     title_norm, book_rating); duplicate (user, title) rows are collapsed
@@ -241,6 +246,12 @@ def _score(lib, t, top_n, min_raters, deduped=False):
                 f"Target work has only {int(counts.get(tname, 0))} rating rows "
                 f"(< min_raters={min_raters}) — lower min_raters"
             )
+        if len(comparable.index) < 2:  # only the target — nothing to correlate
+            raise ValueError(
+                f"No other book reaches {min_raters} rating rows among readers "
+                f"of {t['book_title']!r} ({int(counts.get(tname, 0))} target "
+                f"rating rows) — lower min_raters (e.g. ?min_raters=2)"
+            )
         raw = lib[lib["title_norm"].isin(comparable.index)]
         # already deduped — pivot directly on the precomputed means
         piv = raw.pivot(index="user_id", columns="title_norm", values="r")
@@ -256,6 +267,12 @@ def _score(lib, t, top_n, min_raters, deduped=False):
             raise ValueError(
                 f"Target work has only {int(counts.get(tname, 0))} rating rows "
                 f"(< min_raters={min_raters}) — lower min_raters"
+            )
+        if len(comparable.index) < 2:  # only the target — nothing to correlate
+            raise ValueError(
+                f"No other book reaches {min_raters} rating rows among readers "
+                f"of {t['book_title']!r} ({int(counts.get(tname, 0))} target "
+                f"rating rows) — lower min_raters (e.g. ?min_raters=2)"
             )
         raw = lib[lib["title_norm"].isin(comparable.index)]
         # mean over duplicate (user, title) pairs — load-bearing, multi-edition
@@ -296,16 +313,33 @@ def recommend_pandas(query, title, author, top_n=10, min_raters=8):
 def resolve_target(works, title, author):
     """Top-1 work matching the search — same rule as TARGET_SQL:
     contains(book_title, title) AND contains(author_norm, author), ranked by
-    raters DESC, book_title ASC (the works frame is pre-sorted that way).
-    Uses the pre-lowercased _title_lower/_author_lower columns when present
-    (WarmCache builds them) to avoid lowercasing 248K strings per request.
+    exact (lowercased) title equality first, then exact author equality, then
+    raters DESC, book_title ASC
+    (the works frame is pre-sorted that way). Uses the pre-lowercased
+    _title_lower/_author_lower columns when present (WarmCache builds them)
+    to avoid lowercasing 248K strings per request.
     Returns a plain-typed dict or None."""
+    title_l = title.lower()
     tl = works["_title_lower"] if "_title_lower" in works.columns else works["book_title"].str.lower()
-    mask = tl.str.contains(title.lower(), regex=False, na=False)
+    mask = tl.str.contains(title_l, regex=False, na=False)
     if author:
         al = works["_author_lower"] if "_author_lower" in works.columns else works["author_norm"].str.lower()
         mask &= al.str.contains(author.lower(), regex=False, na=False)
     sel = works[mask]
+    # two-tier match (same rule as TARGET_SQL's ORDER BY): exact lowercased
+    # TITLE equality outranks substring hits (so "dune" never resolves to
+    # "dune messiah" just because the latter has more raters), then exact
+    # AUTHOR equality applies the same idea to the author filter. Each tier
+    # only narrows when it actually matches something — otherwise the
+    # contains fallback, ranked by raters, decides
+    if not sel.empty:
+        exact = (tl.loc[sel.index] == title_l)
+        if exact.any():
+            sel = sel[exact]
+    if author and not sel.empty:
+        exact_author = (al.loc[sel.index] == author.lower())
+        if exact_author.any():
+            sel = sel[exact_author]
     if sel.empty:
         return None
     row = sel.iloc[0].to_dict()
@@ -315,6 +349,37 @@ def resolve_target(works, title, author):
     if row.get("avg_rating") is not None and not pd.isna(row["avg_rating"]):
         row["avg_rating"] = float(row["avg_rating"])
     return row
+
+
+def list_candidates(works, title, author, limit=5, exclude=None):
+    """Top-N works matching the search — the same contains-match (and the
+    same raters DESC, book_title ASC ranking, since `works` is pre-sorted)
+    as resolve_target / CANDIDATES_SQL, but returns several rows instead
+    of one. Used to enrich API responses: alternative works on errors and
+    "more popular edition" notes on success.
+
+    exclude: an already-chosen (title_norm, author_norm) pair to drop from
+    the list (e.g. the target itself). Returns plain dicts with
+    title/author/raters/image_url."""
+    title_l = title.lower()
+    tl = works["_title_lower"] if "_title_lower" in works.columns else works["book_title"].str.lower()
+    mask = tl.str.contains(title_l, regex=False, na=False)
+    if author:
+        al = works["_author_lower"] if "_author_lower" in works.columns else works["author_norm"].str.lower()
+        mask &= al.str.contains(author.lower(), regex=False, na=False)
+    sel = works[mask]
+    if exclude is not None:
+        sel = sel[~((sel["title_norm"] == exclude[0]) & (sel["author_norm"] == exclude[1]))]
+    out = []
+    for _, r in sel.head(limit).iterrows():
+        img = r.get("image_url")
+        out.append({
+            "title": r["book_title"],
+            "author": r["book_author"],
+            "raters": int(r["raters"]),
+            "image_url": None if pd.isna(img) else img,
+        })
+    return out
 
 
 class WarmCache:
