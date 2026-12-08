@@ -36,7 +36,7 @@ ratings_asset = Asset(f"s3://{BUCKET_NAME}/{RATINGS_KEY}")
     schedule="@daily",
     outlets=[books_asset, ratings_asset],
 )
-def produce_book_data_assets():
+def produce_book_data_assets_s3():
 
     import airflow
 

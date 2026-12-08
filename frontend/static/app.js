@@ -87,7 +87,6 @@ function showError(message) {
 function unwrapDetail(data) {
   let detail = data?.detail ?? data;
 
-  // Handle an additional wrapper if one is present.
   if (
     detail &&
     typeof detail === "object" &&
@@ -425,8 +424,6 @@ async function runRecommendation(overrideTitle, overrideAuthor) {
     const top = data.results.filter(book => book.direction === "top");
     const worst = data.results.filter(book => book.direction === "worst");
 
-    // If the API doesn't include per-row direction, don't silently discard
-    // all results. Display them in the first results section.
     const hasDirections = data.results.some(book =>
       book.direction === "top" || book.direction === "worst"
     );
@@ -447,19 +444,21 @@ async function runRecommendation(overrideTitle, overrideAuthor) {
     document.querySelector("#worst-section").hidden =
       direction === "top" || !hasDirections;
 
-    // more_popular is optional and appears on successful responses.
-    const popular = Array.isArray(data.more_popular)
-      ? data.more_popular
+    // NEW: alternatives are also included in successful responses.
+    const alternatives = Array.isArray(data.alternatives)
+      ? data.alternatives
       : [];
 
-    if (popular.length) {
-      popularPanel.hidden = false;
+    if (alternatives.length) {
+      alternativesPanel.hidden = false;
 
       renderChoices(
-        document.querySelector("#popular-list"),
-        popular,
+        document.querySelector("#alternatives-list"),
+        alternatives,
         "Try this title"
       );
+    } else {
+      alternativesPanel.hidden = true;
     }
 
     resultsEl.hidden = false;
@@ -534,7 +533,6 @@ async function checkHealth() {
   element.className = "health-status";
 
   try {
-    // Don't let a slow health endpoint leave the page stuck indefinitely.
     const data = await requestJson("/api/health", 8000);
 
     if (data.ok) {

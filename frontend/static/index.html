@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -19,34 +20,118 @@
     <form id="search-form">
       <label for="title">Book title</label>
       <input id="title" name="title" type="text" placeholder="e.g. The Fellowship of the Ring" required autocomplete="off">
+
       <label for="author">Author <span>(optional)</span></label>
       <input id="author" name="author" type="text" placeholder="e.g. J. R. R. Tolkien" autocomplete="off">
+
       <div class="controls">
-        <div><label for="top_n">Results</label><select id="top_n" name="top_n"><option value="0">0</option><option value="1">1</option><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option></select></div>
-        <div><label for="min_raters">Minimum rating rows</label><select id="min_raters" name="min_raters"><option value="0">0</option><option value="1">1</option><option value="5">5</option><option value="8" selected>8</option><option value="10">10</option><option value="20">20</option></select></div>
-        <div><label for="direction">Show</label><select id="direction" name="direction"><option value="both" selected>Top + least correlated</option><option value="top">Top correlated</option><option value="worst">Least correlated</option></select></div>
+        <div>
+          <label for="top_n">Results</label>
+          <select id="top_n" name="top_n">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="5">5</option>
+            <option value="10" selected>10</option>
+            <option value="20">20</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="min_raters">Minimum rating rows</label>
+          <select id="min_raters" name="min_raters">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="5">5</option>
+            <option value="8" selected>8</option>
+            <option value="10">10</option>
+            <option value="20">20</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="direction">Show</label>
+          <select id="direction" name="direction">
+            <option value="both" selected>Top + least correlated</option>
+            <option value="top">Top correlated</option>
+            <option value="worst">Least correlated</option>
+          </select>
+        </div>
       </div>
-      <button id="submit" type="submit">Find recommendations <span>→</span></button>
+
+      <button id="submit" type="submit">
+        Find recommendations <span>→</span>
+      </button>
     </form>
   </section>
 
-  <div class="toolbar"><div id="status" role="status" aria-live="polite"></div><div id="health-status" class="health-status" role="status" aria-live="polite">Checking API…</div></div>
+  <div class="toolbar">
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="health-status" class="health-status" role="status" aria-live="polite">
+      Checking API…
+    </div>
+  </div>
 
-  <section id="error-panel" class="utility-panel" hidden aria-live="polite"><h2>Something went wrong</h2><p id="error-message"></p></section>
-  <section id="retry-panel" class="utility-panel" hidden aria-live="polite"><h2>Try another book</h2><p id="retry-message" class="section-note"></p><button id="retry-button" class="text-button" type="button" hidden>Try suggested book →</button></section>
-  <section id="alternatives-panel" class="utility-panel" hidden><h2>Other possible matches</h2><p class="section-note">These books have more rating rows among the available data. Select one to search for its recommendations.</p><div id="alternatives-list" class="choice-list"></div></section>
-  <section id="works-panel" class="utility-panel" hidden><div class="panel-heading"><div><h2>Choose a specific work</h2><p class="section-note">Several works match your search. Select the exact one you mean.</p></div><button id="close-works" class="text-button" type="button">Close</button></div><div id="works-list" class="choice-list"></div></section>
-  <section id="popular-panel" class="utility-panel" hidden><h2>Maybe you meant…</h2><p class="section-note">These matching works have more raters. Your selected target is unchanged unless you choose one.</p><div id="popular-list" class="choice-list"></div></section>
+  <section id="error-panel" class="utility-panel" hidden aria-live="polite">
+    <h2>Something went wrong</h2>
+    <p id="error-message"></p>
+  </section>
+
+  <section id="retry-panel" class="utility-panel" hidden aria-live="polite">
+    <h2>Try another book</h2>
+    <p id="retry-message" class="section-note"></p>
+    <button id="retry-button" class="text-button" type="button" hidden>
+      Try suggested book →
+    </button>
+  </section>
+
+  <section id="works-panel" class="utility-panel" hidden>
+    <div class="panel-heading">
+      <div>
+        <h2>Choose a specific work</h2>
+        <p class="section-note">Several works match your search. Select the exact one you mean.</p>
+      </div>
+      <button id="close-works" class="text-button" type="button">Close</button>
+    </div>
+    <div id="works-list" class="choice-list"></div>
+  </section>
+
+  <section id="popular-panel" class="utility-panel" hidden>
+    <h2>Maybe you meant…</h2>
+    <p class="section-note">These matching works have more raters. Your selected target is unchanged unless you choose one.</p>
+    <div id="popular-list" class="choice-list"></div>
+  </section>
 
   <section id="results" hidden>
     <div id="target" class="target"></div>
+
     <div class="result-grid">
-      <section id="top-section"><h2>Readers also liked</h2><p class="section-note">Most positively correlated</p><div id="top-list" class="book-list"></div></section>
-      <section id="worst-section"><h2>Different reading taste</h2><p class="section-note">Least-correlated matches — not necessarily negative</p><div id="worst-list" class="book-list"></div></section>
+      <section id="top-section">
+        <h2>Readers also liked</h2>
+        <p class="section-note">Most positively correlated</p>
+        <div id="top-list" class="book-list"></div>
+      </section>
+
+      <section id="worst-section">
+        <h2>Different reading taste</h2>
+        <p class="section-note">Least-correlated matches — not necessarily negative</p>
+        <div id="worst-list" class="book-list"></div>
+      </section>
     </div>
   </section>
+
+  <!-- Other possible matches now appear below successful recommendations -->
+  <section id="alternatives-panel" class="utility-panel" hidden>
+    <h2>Other possible matches</h2>
+    <p class="section-note">
+      These are other possible matches for your search.
+      Select one to get recommendations for that book.
+    </p>
+    <div id="alternatives-list" class="choice-list"></div>
+  </section>
+
   <footer>Powered by your Databricks book ratings dataset.</footer>
 </main>
+
 <script src="/static/app.js" defer></script>
 </body>
 </html>
